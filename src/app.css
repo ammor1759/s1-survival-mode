@@ -1,0 +1,53 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  color: #EAF0FF;
+  background: #0B1220;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background:
+    radial-gradient(1200px 500px at 20% -10%, rgba(109,94,243,.25), transparent 60%),
+    radial-gradient(900px 400px at 90% 10%, rgba(46,229,157,.18), transparent 55%),
+    #0B1220;
+  color: #EAF0FF;
+}
+
+button, input, textarea { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .6; }
+
+.card {
+  background: rgba(18,26,43,.92);
+  border: 1px solid rgba(255,255,255,.08);
+  border-radius: 16px;
+  padding: 14px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.25);
+}
+.btn {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,.08);
+  background: rgba(255,255,255,.04);
+  color: #EAF0FF;
+  font-weight: 800;
+}
+.btnPrimary {
+  background: linear-gradient(135deg, rgba(109,94,243,1), rgba(109,94,243,.55));
+  border-color: rgba(109,94,243,.6);
+}
+.btnOk { background: rgba(46,229,157,.14); border-color: rgba(46,229,157,.45); }
+.btnDanger { background: rgba(255,77,109,.14); border-color: rgba(255,77,109,.45); }
+.hint { color: rgba(234,240,255,.72); }
+.small { font-size: 12px; color: rgba(234,240,255,.70); }
