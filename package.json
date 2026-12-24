@@ -4,17 +4,23 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "prepare:ocr": "node scripts/prepare-ocr-assets.js",
+    "predev": "npm run prepare:ocr",
     "dev": "vite",
+    "prebuild": "npm run prepare:ocr",
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@tesseract.js-data/ara": "^1.0.0",
+    "@tesseract.js-data/fra": "^1.0.0",
     "clsx": "^2.1.1",
     "idb": "^8.0.4",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "tesseract.js": "^7.0.0",
     "zustand": "^5.1.1"
   },
   "devDependencies": {

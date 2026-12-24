@@ -9,16 +9,20 @@ npm ci
 npm run dev
 ```
 
-## Demo features
+## Features
 
-- Sample lessons and quizzes for six S1 subjects
-- Personal revision planner with subjects, due dates, and completion tracking
-- Local progress, summaries, YouTube links, and image storage
+- Seven editable module placeholders (replace them with your current syllabus)
+- Cold quizzes built from your own questions; wrong answers reveal your correction note
+- TD templates and past-exam pattern tracking
+- Personal revision triage based on quiz scores and an exam date
+- JSON export/import backup that merges instead of overwriting local data
+- Shareable links for an individual quiz (the link contains its questions and corrections)
 - Import PDFs up to 30 MB / 500 pages and search extracted text in the browser
-- Search for USMBA S1 Gestion professors on the web and keep a private local list
-- Dark, responsive interface
+- French and Arabic OCR for scanned pages; confidence under 80% is flagged
+- USMBA professor intel, test-style tags, linked resources, and manually tracked notices
+- Local progress, summaries, YouTube links, and image storage
 
-Course texts are demonstration examples, not official course materials. PDFs are processed locally; only extracted text is saved in this browser, and nothing is uploaded. Scanned PDFs need OCR, which is not included. Professor search opens external web search; local professor entries are not shared between users. There is no verified, complete public directory of every USMBA professor in this demo.
+Course content and professor insights are user-created, not official or verified. PDF files and OCR processing stay in the browser; OCR worker, WebAssembly core, and French/Arabic language models are bundled with the app. Professor searches open an external search engine; notices are logged manually, not monitored automatically. Local data is not synced between devices; use the JSON backup to transfer it.
 
 ## Publish on GitHub Pages
 
