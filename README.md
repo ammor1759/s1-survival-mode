@@ -17,6 +17,10 @@ npm run dev
 
 Course texts are demonstration examples, not official course materials. PDF import, OCR, and AI features are not included.
 
+## Publish on GitHub Pages
+
+For the first deployment, open the repository's **Settings → Pages**, choose **GitHub Actions** as the build and deployment source, then run the **Deploy to GitHub Pages** workflow from the Actions tab. Later pushes to `main` deploy automatically.
+
 ## Checks
 
 ```sh
