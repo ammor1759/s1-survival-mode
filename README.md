@@ -21,7 +21,7 @@ Course texts are demonstration examples, not official course materials. PDFs are
 
 ## Publish on GitHub Pages
 
-For the first deployment, open the repository's **Settings → Pages**, choose **GitHub Actions** as the build and deployment source, then run the **Deploy to GitHub Pages** workflow from the Actions tab. Later pushes to `main` deploy automatically.
+For the first deployment, open the repository's **Settings → Pages** and choose **GitHub Actions** as the build and deployment source. The workflow runs on pushes to `main` and can be started from the Actions tab. If GitHub marks a push run as requiring approval, approve it or start **Deploy to GitHub Pages** manually.
 
 ## Checks
 
