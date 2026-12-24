@@ -12,6 +12,7 @@ npm run dev
 ## Demo features
 
 - Sample lessons and quizzes for six S1 subjects
+- Personal revision planner with subjects, due dates, and completion tracking
 - Local progress, summaries, YouTube links, and image storage
 - Import PDFs up to 30 MB / 500 pages and search extracted text in the browser
 - Search for USMBA S1 Gestion professors on the web and keep a private local list

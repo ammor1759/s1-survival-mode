@@ -99,6 +99,7 @@ const useStore = create((set, get) => ({
     errors: [],
     mediaByModule: {},
     professors: [],
+    studyTasks: [],
   },
   async hydrate() {
     try {
@@ -159,6 +160,67 @@ function Progress({ done, total }) {
   return <section className="card mt-3">
     <div className="flex items-center justify-between"><strong>Progression</strong><span className="small">{pct}% — {done}/{total} blocs validés</span></div>
     <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gradient-to-r from-primary to-ok" style={{ width: `${pct}%` }} /></div>
+  </section>;
+}
+
+function StudyPlanner() {
+  const tasks = useStore((store) => store.state.studyTasks || []);
+  const [title, setTitle] = useState("");
+  const [moduleName, setModuleName] = useState(MODULES[0]);
+  const [dueDate, setDueDate] = useState("");
+  const completedCount = tasks.filter((task) => task.done).length;
+  const orderedTasks = tasks.slice().sort((a, b) => {
+    if (a.done !== b.done) return Number(a.done) - Number(b.done);
+    if (!a.dueDate) return b.dueDate ? 1 : a.createdAt - b.createdAt;
+    if (!b.dueDate) return -1;
+    return a.dueDate.localeCompare(b.dueDate);
+  });
+  const [localToday] = useState(() => {
+    const today = new Date();
+    return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  });
+
+  function saveTasks(nextTasks) {
+    useStore.setState((store) => ({ state: { ...store.state, studyTasks: nextTasks } }));
+    useStore.getState().persist();
+  }
+
+  function addTask(event) {
+    event.preventDefault();
+    const text = title.trim();
+    if (!text) return;
+    saveTasks([{ id: crypto.randomUUID(), title: text, module: moduleName, dueDate, done: false, createdAt: Date.now() }, ...tasks]);
+    setTitle("");
+    setDueDate("");
+  }
+
+  return <section className="card mt-4">
+    <div className="flex items-start justify-between gap-3">
+      <div><h2 className="text-xl font-black">🗓️ Plan de révision</h2><p className="small hint mt-1">Petites tâches, échéances et progression sauvegardées ici.</p></div>
+      <span className="small shrink-0">{completedCount}/{tasks.length} terminées</span>
+    </div>
+    <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={addTask}>
+      <label className="small hint sm:col-span-2" htmlFor="study-task-title">Que veux-tu réviser ?</label>
+      <input id="study-task-title" className="w-full rounded-xl border border-white/10 bg-black/20 p-3 sm:col-span-2" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Ex. Revoir le chapitre sur le bilan" maxLength={120} required />
+      <label className="small hint" htmlFor="study-task-module">Matière</label>
+      <label className="small hint" htmlFor="study-task-date">Échéance (facultative)</label>
+      <select id="study-task-module" className="w-full rounded-xl border border-white/10 bg-card p-3" value={moduleName} onChange={(event) => setModuleName(event.target.value)}>
+        {MODULES.map((subject) => <option key={subject} value={subject}>{subject}</option>)}
+      </select>
+      <input id="study-task-date" className="w-full rounded-xl border border-white/10 bg-black/20 p-3" type="date" min={localToday} value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
+      <button className="btn btnPrimary sm:col-span-2" disabled={!title.trim()}>Ajouter à mon plan</button>
+    </form>
+    <div className="mt-3 grid gap-2">
+      {orderedTasks.map((task) => <article className={`card flex items-start gap-3 ${task.done ? "opacity-70" : ""}`} key={task.id}>
+        <button className={`btn w-auto px-3 py-1 ${task.done ? "btnOk" : ""}`} type="button" aria-label={task.done ? `Marquer comme à faire : ${task.title}` : `Marquer comme terminée : ${task.title}`} aria-pressed={task.done} onClick={() => saveTasks(tasks.map((item) => item.id === task.id ? { ...item, done: !item.done } : item))}>{task.done ? "✓" : "○"}</button>
+        <div className="min-w-0 flex-1">
+          <div className={`font-bold ${task.done ? "line-through" : ""}`}>{task.title}</div>
+          <div className="small hint mt-1">{task.module}{task.dueDate ? ` · Pour le ${task.dueDate}` : " · Sans échéance"}{!task.done && task.dueDate && task.dueDate < localToday ? " · En retard" : ""}</div>
+        </div>
+        <button className="btn btnDanger w-auto px-3 py-1" type="button" aria-label={`Supprimer la tâche : ${task.title}`} onClick={() => saveTasks(tasks.filter((item) => item.id !== task.id))}>×</button>
+      </article>)}
+      {tasks.length === 0 && <p className="small hint">Ton plan est vide. Ajoute une tâche pour commencer.</p>}
+    </div>
   </section>;
 }
 
@@ -584,6 +646,7 @@ export function App() {
     {storageNotice}
     <header className="card mb-4"><h1 className="text-2xl font-black">S1 Survival Mode</h1><p className="hint mt-1">Tes cours, tes PDF et tes recherches au même endroit.</p></header>
     <p className="small hint mb-3">Les cours intégrés sont des exemples, pas des extraits de tes supports. Notes, progression, PDF analysés et annuaire privé sont conservés dans ce navigateur.</p>
+    <StudyPlanner />
     <PdfLibrary />
     <ProfessorSearch />
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{MODULES.map((moduleName) => {
