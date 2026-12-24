@@ -11,6 +11,7 @@ const MODULES = [
   "Mathématiques",
 ];
 const DB_NAME = "s1-survival-mode-db";
+const PDF_DB_NAME = "s1-survival-mode-pdfs";
 const EMPTY_MEDIA = { summaries: [], links: [], assets: [] };
 const BLOCKS_BY_MODULE = {
   "Gestion": [
@@ -41,6 +42,7 @@ const BLOCKS_BY_MODULE = {
 };
 
 let dbPromise;
+let pdfDbPromise;
 let persistQueue = Promise.resolve();
 let pdfJsPromise;
 
@@ -62,10 +64,9 @@ function loadPdfJs() {
 
 function getDb() {
   if (!dbPromise) {
-    dbPromise = openDB(DB_NAME, 2, {
+    dbPromise = openDB(DB_NAME, undefined, {
       upgrade(database) {
         if (!database.objectStoreNames.contains("kv")) database.createObjectStore("kv");
-        if (!database.objectStoreNames.contains("pdfs")) database.createObjectStore("pdfs", { keyPath: "id" });
       },
     }).catch((error) => {
       dbPromise = null;
@@ -73,6 +74,20 @@ function getDb() {
     });
   }
   return dbPromise;
+}
+
+function getPdfDb() {
+  if (!pdfDbPromise) {
+    pdfDbPromise = openDB(PDF_DB_NAME, 1, {
+      upgrade(database) {
+        if (!database.objectStoreNames.contains("pdfs")) database.createObjectStore("pdfs", { keyPath: "id" });
+      },
+    }).catch((error) => {
+      pdfDbPromise = null;
+      throw error;
+    });
+  }
+  return pdfDbPromise;
 }
 
 const useStore = create((set, get) => ({
@@ -108,13 +123,27 @@ const useStore = create((set, get) => ({
     await persistQueue;
   },
   async listPdfs() {
-    return (await getDb()).getAll("pdfs");
+    const pdfDatabase = await getPdfDb();
+    const storedPdfs = await pdfDatabase.getAll("pdfs");
+    if (storedPdfs.length) return storedPdfs;
+
+    const legacyDatabase = await getDb();
+    if (!legacyDatabase.objectStoreNames.contains("pdfs")) return [];
+    const legacyPdfs = await legacyDatabase.getAll("pdfs");
+    if (!legacyPdfs.length) return [];
+    const copyTransaction = pdfDatabase.transaction("pdfs", "readwrite");
+    await Promise.all(legacyPdfs.map((pdf) => copyTransaction.store.put(pdf)));
+    await copyTransaction.done;
+    const removeTransaction = legacyDatabase.transaction("pdfs", "readwrite");
+    await Promise.all(legacyPdfs.map((pdf) => removeTransaction.store.delete(pdf.id)));
+    await removeTransaction.done;
+    return legacyPdfs;
   },
   async savePdf(pdf) {
-    await (await getDb()).put("pdfs", pdf);
+    await (await getPdfDb()).put("pdfs", pdf);
   },
   async deletePdf(id) {
-    await (await getDb()).delete("pdfs", id);
+    await (await getPdfDb()).delete("pdfs", id);
   },
 }));
 
