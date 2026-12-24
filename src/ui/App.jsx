@@ -42,12 +42,30 @@ const BLOCKS_BY_MODULE = {
 
 let dbPromise;
 let persistQueue = Promise.resolve();
+let pdfJsPromise;
+
+function loadPdfJs() {
+  if (!pdfJsPromise) {
+    pdfJsPromise = Promise.all([
+      import("pdfjs-dist"),
+      import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
+    ]).then(([pdfjsLib, worker]) => {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = worker.default;
+      return pdfjsLib;
+    }).catch((error) => {
+      pdfJsPromise = null;
+      throw error;
+    });
+  }
+  return pdfJsPromise;
+}
 
 function getDb() {
   if (!dbPromise) {
-    dbPromise = openDB(DB_NAME, 1, {
+    dbPromise = openDB(DB_NAME, 2, {
       upgrade(database) {
         if (!database.objectStoreNames.contains("kv")) database.createObjectStore("kv");
+        if (!database.objectStoreNames.contains("pdfs")) database.createObjectStore("pdfs", { keyPath: "id" });
       },
     }).catch((error) => {
       dbPromise = null;
@@ -65,6 +83,7 @@ const useStore = create((set, get) => ({
     progress: {},
     errors: [],
     mediaByModule: {},
+    professors: [],
   },
   async hydrate() {
     try {
@@ -88,6 +107,15 @@ const useStore = create((set, get) => ({
     });
     await persistQueue;
   },
+  async listPdfs() {
+    return (await getDb()).getAll("pdfs");
+  },
+  async savePdf(pdf) {
+    await (await getDb()).put("pdfs", pdf);
+  },
+  async deletePdf(id) {
+    await (await getDb()).delete("pdfs", id);
+  },
 }));
 
 function TopBar({ title, onBack }) {
@@ -102,6 +130,230 @@ function Progress({ done, total }) {
   return <section className="card mt-3">
     <div className="flex items-center justify-between"><strong>Progression</strong><span className="small">{pct}% — {done}/{total} blocs validés</span></div>
     <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gradient-to-r from-primary to-ok" style={{ width: `${pct}%` }} /></div>
+  </section>;
+}
+
+function normalizeSearch(value) {
+  return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("fr");
+}
+
+function PdfLibrary() {
+  const [documents, setDocuments] = useState([]);
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const refresh = async () => {
+    try {
+      const saved = await useStore.getState().listPdfs();
+      setDocuments(saved.map(({ id, name, size, pageCount, uploadedAt, pages }) => ({ id, name, size, pageCount, uploadedAt, pages })));
+      setError("");
+    } catch (cause) {
+      console.error("Impossible de charger les PDF enregistrés.", cause);
+      setError("Impossible d’accéder aux PDF enregistrés dans ce navigateur.");
+    }
+  };
+  useEffect(() => {
+    let cancelled = false;
+    async function loadDocuments() {
+      try {
+        const saved = await useStore.getState().listPdfs();
+        if (cancelled) return;
+        setDocuments(saved.map(({ id, name, size, pageCount, uploadedAt, pages }) => ({ id, name, size, pageCount, uploadedAt, pages })));
+        setError("");
+      } catch (cause) {
+        if (cancelled) return;
+        console.error("Impossible de charger les PDF enregistrés.", cause);
+        setError("Impossible d’accéder aux PDF enregistrés dans ce navigateur.");
+      }
+    }
+    loadDocuments();
+    return () => { cancelled = true; };
+  }, []);
+
+  const results = useMemo(() => {
+    const terms = normalizeSearch(query.trim()).split(/\s+/).filter(Boolean);
+    if (!terms.length) return [];
+    return documents.flatMap((document) => {
+      const pages = document.pages || [];
+      return pages.flatMap((page) => {
+        const normalized = normalizeSearch(page.text);
+        if (!terms.every((term) => normalized.includes(term))) return [];
+        const firstTermIndex = Math.min(...terms.map((term) => {
+          const index = normalized.indexOf(term);
+          return index < 0 ? normalized.length : index;
+        }));
+        const start = Math.max(0, firstTermIndex - 75);
+        return [{ document, page: page.number, excerpt: `${start ? "…" : ""}${page.text.slice(start, start + 220).trim()}${start + 220 < page.text.length ? "…" : ""}` }];
+      });
+    }).slice(0, 100);
+  }, [documents, query]);
+
+  async function importPdf(event) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    if (file.type !== "application/pdf" && !file.name.toLocaleLowerCase("fr").endsWith(".pdf")) {
+      setError("Choisis un fichier PDF.");
+      input.value = "";
+      return;
+    }
+    if (file.size > 30 * 1024 * 1024) {
+      setError("Le PDF doit faire 30 Mo maximum.");
+      input.value = "";
+      return;
+    }
+    setBusy(true);
+    setError("");
+    let loadingTask;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const pdfjsLib = await loadPdfJs();
+      loadingTask = pdfjsLib.getDocument({ data: bytes });
+      const pdf = await loadingTask.promise;
+      if (pdf.numPages > 500) throw new Error("Ce PDF dépasse la limite de 500 pages.");
+      const pages = [];
+      for (let number = 1; number <= pdf.numPages; number += 1) {
+        const page = await pdf.getPage(number);
+        const content = await page.getTextContent();
+        const text = content.items.map((item) => "str" in item ? item.str : "").join(" ").replace(/\s+/g, " ").trim();
+        pages.push({ number, text });
+      }
+      if (!pages.some((page) => page.text)) {
+        throw new Error("Aucun texte sélectionnable trouvé. Ce PDF semble être un scan; l’OCR n’est pas encore disponible.");
+      }
+      await useStore.getState().savePdf({
+        id: crypto.randomUUID(),
+        name: file.name,
+        size: file.size,
+        pageCount: pdf.numPages,
+        uploadedAt: Date.now(),
+        pages,
+      });
+      await refresh();
+      setQuery("");
+    } catch (cause) {
+      console.error("Impossible d’importer ou de lire le PDF.", cause);
+      setError(cause?.message || "Impossible de lire ce PDF. Vérifie qu’il n’est pas endommagé ou protégé par mot de passe.");
+    } finally {
+      try {
+        await loadingTask?.destroy();
+      } catch (cause) {
+        console.error("Impossible de libérer proprement le document PDF.", cause);
+        setError("Le traitement est terminé, mais le PDF n’a pas pu être libéré proprement. Recharge la page si le problème continue.");
+      } finally {
+        setBusy(false);
+        input.value = "";
+      }
+    }
+  }
+
+  async function removePdf(id) {
+    try {
+      await useStore.getState().deletePdf(id);
+      await refresh();
+    } catch (cause) {
+      console.error("Impossible de supprimer le PDF.", cause);
+      setError("Impossible de supprimer ce PDF depuis le stockage local.");
+    }
+  }
+
+  return <section className="card mt-4">
+    <h2 className="text-xl font-black">📄 Ajouter un PDF et chercher dedans</h2>
+    <p className="small hint mt-1">Le PDF est lu dans ce navigateur; seul son texte extrait est conservé localement, jamais envoyé à un serveur. Fichiers jusqu’à 30 Mo et 500 pages. Les PDF scannés nécessitent l’OCR, pas encore disponible.</p>
+    <label className="mt-3 block font-bold" htmlFor="course-pdf">Importer un support PDF</label>
+    <input id="course-pdf" className="mt-2 block w-full text-sm" type="file" accept="application/pdf,.pdf" disabled={busy} onChange={importPdf} />
+    {busy && <p className="mt-2 text-sm text-primary" role="status">Lecture du PDF…</p>}
+    {error && <p className="mt-2 text-sm text-danger" role="alert">{error}</p>}
+    <label className="mt-4 block font-bold" htmlFor="pdf-search">Rechercher un terme dans tes PDF</label>
+    <input id="pdf-search" className="mt-2 w-full rounded-xl border border-white/10 bg-black/20 p-3" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Ex. bilan, coût fixe, contrat…" />
+    <div className="mt-3 grid gap-2">
+      {documents.length === 0 && <p className="small hint">Aucun PDF importé dans ce navigateur.</p>}
+      {results.map((result, index) => <article className="card" key={`${result.document.id}-${result.page}-${index}`}>
+        <div className="flex items-start justify-between gap-3"><strong>{result.document.name}</strong><span className="small shrink-0">Page {result.page}</span></div>
+        <p className="hint mt-2">{result.excerpt}</p>
+      </article>)}
+      {query.trim() && documents.length > 0 && results.length === 0 && <p className="small hint">Aucun résultat dans les PDF importés.</p>}
+    </div>
+    {documents.length > 0 && <div className="mt-4">
+      <h3 className="font-bold">Mes PDF ({documents.length})</h3>
+      {documents.map((document) => <div className="mt-2 flex items-center justify-between gap-3 border-t border-white/10 pt-2" key={document.id}>
+        <span className="min-w-0 truncate small hint">{document.name} · {document.pageCount} pages</span>
+        <button className="btn btnDanger w-auto px-3 py-1" aria-label={`Supprimer ${document.name}`} onClick={() => removePdf(document.id)}>Supprimer</button>
+      </div>)}
+    </div>}
+  </section>;
+}
+
+function ProfessorSearch() {
+  const professors = useStore((store) => store.state.professors || []);
+  const [name, setName] = useState("");
+  const [course, setCourse] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [query, setQuery] = useState("");
+  const [error, setError] = useState("");
+  const matchingProfessors = professors.filter((professor) =>
+    normalizeSearch(`${professor.name} ${professor.course}`).includes(normalizeSearch(query.trim())));
+  const onlineQuery = encodeURIComponent(`${query || "professeurs gestion S1"} USMBA Fès`);
+  const officialQuery = encodeURIComponent(`site:usmba.ac.ma ${query || "enseignants gestion"}`);
+  const updateProfessors = (next) => {
+    useStore.setState((store) => ({ state: { ...store.state, professors: next } }));
+    useStore.getState().persist();
+  };
+  function addProfessor(event) {
+    event.preventDefault();
+    const professorName = name.trim();
+    if (!professorName) {
+      setError("Saisis le nom du professeur.");
+      return;
+    }
+    let source = "";
+    if (sourceUrl.trim()) {
+      try {
+        const parsed = new URL(sourceUrl.trim());
+        if (parsed.protocol !== "https:" || !(parsed.hostname === "usmba.ac.ma" || parsed.hostname.endsWith(".usmba.ac.ma"))) {
+          setError("Pour ajouter une source, utilise une page officielle HTTPS de l’USMBA (usmba.ac.ma).");
+          return;
+        }
+        source = parsed.href;
+      } catch {
+        setError("Le lien source n’est pas valide.");
+        return;
+      }
+    }
+    updateProfessors([{ id: crypto.randomUUID(), name: professorName, course: course.trim(), source }, ...professors]);
+    setName("");
+    setCourse("");
+    setSourceUrl("");
+    setError("");
+  }
+
+  return <section className="card mt-4">
+    <h2 className="text-xl font-black">🔎 Professeurs de Gestion S1 — USMBA</h2>
+    <p className="small hint mt-1">L’app n’a pas accès à un annuaire officiel complet. Lance une recherche web (dont les pages officielles USMBA) ou ajoute ici les noms que tu connais. Les entrées restent privées dans ce navigateur et ne sont pas partagées.</p>
+    <label className="mt-3 block font-bold" htmlFor="professor-search">Chercher un nom ou une matière</label>
+    <input id="professor-search" className="mt-2 w-full rounded-xl border border-white/10 bg-black/20 p-3" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Nom, comptabilité, économie…" />
+    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+      <a className="btn btnPrimary text-center no-underline" href={`https://www.google.com/search?q=${officialQuery}`} target="_blank" rel="noreferrer">Chercher sur le site officiel USMBA</a>
+      <a className="btn text-center no-underline" href={`https://www.google.com/search?q=${onlineQuery}`} target="_blank" rel="noreferrer">Chercher sur le Web</a>
+    </div>
+    <form className="mt-4 grid gap-2" onSubmit={addProfessor}>
+      <h3 className="font-bold">Ajouter à mon annuaire privé</h3>
+      <label className="small hint" htmlFor="professor-name">Nom du professeur</label>
+      <input id="professor-name" className="w-full rounded-xl border border-white/10 bg-black/20 p-3" value={name} onChange={(event) => setName(event.target.value)} placeholder="Nom complet" />
+      <label className="small hint" htmlFor="professor-course">Cours / matière (facultatif)</label>
+      <input id="professor-course" className="w-full rounded-xl border border-white/10 bg-black/20 p-3" value={course} onChange={(event) => setCourse(event.target.value)} placeholder="Ex. Comptabilité générale" />
+      <label className="small hint" htmlFor="professor-source">Lien officiel USMBA (facultatif)</label>
+      <input id="professor-source" className="w-full rounded-xl border border-white/10 bg-black/20 p-3" type="url" value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} placeholder="https://…usmba.ac.ma/…" />
+      {error && <p className="text-sm text-danger" role="alert">{error}</p>}
+      <button className="btn btnOk" disabled={!name.trim()}>Ajouter le professeur</button>
+    </form>
+    <div className="mt-3 grid gap-2">
+      {matchingProfessors.map((professor) => <article className="card flex items-start justify-between gap-3" key={professor.id}>
+        <div><strong>{professor.name}</strong>{professor.course && <p className="small hint mt-1">{professor.course}</p>}{professor.source && <a className="small hint mt-1 block underline" href={professor.source} target="_blank" rel="noreferrer">Source officielle USMBA</a>}</div>
+        <button className="btn btnDanger w-auto px-3 py-1" aria-label={`Supprimer ${professor.name}`} onClick={() => updateProfessors(professors.filter((item) => item.id !== professor.id))}>Supprimer</button>
+      </article>)}
+      {query.trim() && matchingProfessors.length === 0 && <p className="small hint">Aucune entrée correspondante dans ton annuaire privé.</p>}
+    </div>
   </section>;
 }
 
@@ -301,8 +553,10 @@ export function App() {
   if (selected) return <>{storageNotice}<StudyPage moduleName={selected} onBack={() => setSelected(null)} /></>;
   return <main className="mx-auto max-w-3xl p-4">
     {storageNotice}
-    <header className="card mb-4"><h1 className="text-2xl font-black">S1 Survival Mode</h1><p className="hint mt-1">UI fonctionnelle + médiathèque. Démo sans PDF/OCR pour l’instant.</p></header>
-    <p className="small hint mb-3">Les cours intégrés sont des exemples de démonstration, pas des extraits de tes supports. Tes notes et ta progression sont enregistrées dans ce navigateur.</p>
+    <header className="card mb-4"><h1 className="text-2xl font-black">S1 Survival Mode</h1><p className="hint mt-1">Tes cours, tes PDF et tes recherches au même endroit.</p></header>
+    <p className="small hint mb-3">Les cours intégrés sont des exemples, pas des extraits de tes supports. Notes, progression, PDF analysés et annuaire privé sont conservés dans ce navigateur.</p>
+    <PdfLibrary />
+    <ProfessorSearch />
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{MODULES.map((moduleName) => {
       const total = BLOCKS_BY_MODULE[moduleName]?.length || 0;
       const done = progressByModule[moduleName]?.validatedBlocks?.length || 0;

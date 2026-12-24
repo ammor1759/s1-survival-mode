@@ -13,9 +13,11 @@ npm run dev
 
 - Sample lessons and quizzes for six S1 subjects
 - Local progress, summaries, YouTube links, and image storage
+- Import PDFs up to 30 MB / 500 pages and search extracted text in the browser
+- Search for USMBA S1 Gestion professors on the web and keep a private local list
 - Dark, responsive interface
 
-Course texts are demonstration examples, not official course materials. PDF import, OCR, and AI features are not included.
+Course texts are demonstration examples, not official course materials. PDFs are processed locally; only extracted text is saved in this browser, and nothing is uploaded. Scanned PDFs need OCR, which is not included. Professor search opens external web search; local professor entries are not shared between users. There is no verified, complete public directory of every USMBA professor in this demo.
 
 ## Publish on GitHub Pages
 
